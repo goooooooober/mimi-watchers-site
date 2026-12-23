@@ -1,4 +1,4 @@
-# git-bolt 5.1.0; maintained by the scheduled git-bolt release check.
+# git-bolt 6.1.0; maintained by the scheduled git-bolt release check.
 name: Git Bolt integrity
 
 on:
@@ -23,10 +23,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
-      GIT_BOLT_RELEASE_URL: https://github.com/servil-software-factory/git-bolt/releases/download/v5.1.0%2Bb3-419p3zgycyk9zka1c2k0vrafaxp3hwsryavse6wvcs2wgnctrv40/git-bolt-x86_64-unknown-linux-gnu
-      GIT_BOLT_SHA256: dc651808b6fef11ceb42a124384eacc88fd60555957c96801439a4a2014e979c
+      GIT_BOLT_RELEASE_URL: https://github.com/servil-software-factory/git-bolt/releases/download/v6.1.0%2Bb3-3enznhvxfgcv3zge9jq2406sm8p9wrs0bkar4pyzad6hxxywatzh/git-bolt-x86_64-unknown-linux-gnu
+      GIT_BOLT_SHA256: 9d23db9fa44307c7872ca63eb99cf4873fecf4bddf5119a3a8c44a4c64f8e6c3
     steps:
-      - name: Set Notebook location
+      - name: Set legacy Notebook location
         shell: bash
         run: echo "GIT_BOLT_NOTEBOOK=$RUNNER_TEMP/git-bolt-notebook" >> "$GITHUB_ENV"
 
@@ -36,8 +36,8 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Restore prior Notebook
-        id: notebook
+      - name: Restore prior v5 Notebook (read-only)
+        id: legacy
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.GIT_BOLT_NOTEBOOK }}
@@ -45,11 +45,20 @@ jobs:
           restore-keys: |
             git-bolt-notebook-v1-${{ runner.os }}-
 
-      - name: Report first observation or cache eviction
-        if: steps.notebook.outputs.cache-matched-key == ''
+      - name: Restore prior v6 Notebook
+        id: notebook
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .git/bolt-notebook
+          key: git-bolt-notebook-v2-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            git-bolt-notebook-v2-${{ runner.os }}-
+
+      - name: Require a prior integrity baseline
+        if: steps.legacy.outputs.cache-matched-key == '' && steps.notebook.outputs.cache-matched-key == ''
         run: |
-          echo "::notice::No saved Notebook was available. This run creates a fresh baseline; existing anchors and stamps are still verified."
-          echo "No prior Notebook was restored. A successful default-branch run will save a new baseline; GitHub may evict caches." >> "$GITHUB_STEP_SUMMARY"
+          echo "::error::Neither the legacy v5 Notebook nor the v6 Notebook was restored. Investigate cache availability; refusing to reset the integrity baseline."
+          exit 1
 
       - name: Install checksum-pinned git-bolt
         shell: bash
@@ -63,11 +72,26 @@ jobs:
           "$RUNNER_TEMP/git-bolt-bin/git-bolt" --version
           echo "$RUNNER_TEMP/git-bolt-bin" >> "$GITHUB_PATH"
 
-      - name: Verify existing anchors, stamps, and Notebook
+      - name: Migrate and verify existing anchors, stamps, and Notebook
+        env:
+          LEGACY_CACHE_KEY: ${{ steps.legacy.outputs.cache-matched-key }}
         shell: bash
         run: |
           set -euo pipefail
+          git bolt doctor
+          if [ -n "$LEGACY_CACHE_KEY" ]; then
+            git bolt migrate --from "$GIT_BOLT_NOTEBOOK" | tee "$RUNNER_TEMP/git-bolt-migrate.log"
+            grep -Eq 'as git-bolt 5 recorded them: [1-9][0-9]*,' "$RUNNER_TEMP/git-bolt-migrate.log"
+          else
+            git bolt migrate
+          fi
           git bolt verify --no-shallow
+          # v6 can put damaged Notebooks aside; never publish an automatic reset.
+          if compgen -G '.git/bolt-notebook.damaged-*' > /dev/null; then
+            echo "::error::Git Bolt detected a damaged Notebook. Refusing to save a replacement baseline."
+            exit 1
+          fi
+          git bolt doctor
 
       # PRs can compare against the baseline but never publish one.
       - name: Save verified default-branch Notebook
@@ -77,6 +101,6 @@ jobs:
           (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ env.GIT_BOLT_NOTEBOOK }}
+          path: .git/bolt-notebook
           key: ${{ steps.notebook.outputs.cache-primary-key }}
 

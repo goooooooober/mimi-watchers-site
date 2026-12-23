@@ -1,4 +1,4 @@
-# git-bolt 5.1.0, pinned to the reviewed upstream reusable workflow.
+# git-bolt 6.1.0, pinned to the reviewed upstream reusable workflow.
 # Comment /bolt-merge or /bolt-merge squash on an open, non-draft PR.
 # The caller must have write, maintain, or admin access; GitHub merge requirements apply.
 # Only merges made through this command receive merge-time BLAKE3 stamping.
@@ -15,4 +15,4 @@ permissions:
 jobs:
   merge:
     if: github.event.issue.pull_request && startsWith(github.event.comment.body, '/bolt-merge')
-    uses: servil-software-factory/.github/.github/workflows/bolt-merge.yml@952d28c7d749c0a8d56fb17ffb46e0d1092caede
+    uses: servil-software-factory/.github/.github/workflows/bolt-merge.yml@98c884b780a6db84cd4a331086bf03096457db3d
